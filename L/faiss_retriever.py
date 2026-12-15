@@ -22,15 +22,15 @@ BASE_E5_MODEL = "intfloat/multilingual-e5-small"
 
 # Keyword aliases across English, Kannada, Hindi, and Romanized Kannada for precision boost
 SCHEME_KEYWORDS: dict[str, list[str]] = {
-    "airavata": ["airavata", "taxi", "ola", "uber", "cab", "driver", "ಐರಾವತ", "ಟ್ಯಾಕ್ಸಿ", "एरावत", "टैक्सी"],
-    "bys": ["bhagyalaxmi", "bhagya lakshmi", "girl child", "bpl", "ಭಾಗ್ಯಲಕ್ಷ್ಮಿ", "ಹೆಣ್ಣು ಮಗು", "भाग्यलक्ष्मी", "बेटी"],
+    "airavata": ["airavata", "taxi", "ola", "uber", "cab", "driver", "auto rickshaw", "ಐರಾವತ", "ಟ್ಯಾಕ್ಸಿ", "एरावत", "टैक्सी"],
+    "bys": ["bhagyalaxmi", "bhagya lakshmi", "girl child", "daughter", "school", "health insurance", "bpl", "ಭಾಗ್ಯಲಕ್ಷ್ಮಿ", "ಹೆಣ್ಣು ಮಗು", "ಮಗಳು", "ಶಾಲೆ", "भाग्यलक्ष्मी", "बेटी", "पढ़ाई"],
     "dlbe": ["direct loan", "business enterprise", "minority loan", "kmdc", "ವ್ಯಾಪಾರ ಸಾಲ", "व्यापार ऋण"],
-    "gks": ["ganga kalyana", "borewell", "bore well", "irrigation", "farmer", "ಗಂಗಾ ಕಲ್ಯಾಣ", "ರೈತ", "गंगा कल्याण", "किसान"],
+    "gks": ["ganga kalyana", "borewell", "bore well", "irrigation", "farmer", "ಗಂಗಾ ಕಲ್ಯಾಣ", "ಬೋರ್‌ವೆಲ್", "ರೈತ", "गंगा कल्याण", "किसान", "सिंचाई"],
     "idcm": ["devadasi", "marriage", "ದೇವದಾಸಿ", "ಮದುವೆ", "देवदासी", "विवाह"],
     "iscwr": ["widow", "remarriage", "ವಿಧವಾ", "ಪುನರ್ವಿವಾಹ", "विधवा", "पुनर्विवाह"],
     "iftsm": ["simple marriage", "ಸರಳ ವಿವಾಹ", "सरल विवाह"],
-    "karpy": ["krushy aranya", "aranya", "tree", "seedling", "pahani", "ಕೃಷಿ ಅರಣ್ಯ", "ಸಸಿ", "वृक्षारोपण", "पौधे"],
-    "kapy": ["kapy", "krushy aranya", "tree", "seedling", "pahani", "ಕೃಷಿ ಅರಣ್ಯ"],
+    "karpy": ["krushy aranya", "aranya", "tree", "trees", "tree planting", "seedling", "pahani", "ಕೃಷಿ ಅರಣ್ಯ", "ಸಸಿ", "ಮರ", "वृक्षारोपण", "पौधे"],
+    "kapy": ["kapy", "krushy aranya", "tree", "trees", "tree planting", "seedling", "pahani", "ಕೃಷಿ ಅರಣ್ಯ"],
     "madilu": ["madilu", "rural", "skill", "livelihood", "ಮಡಿಲು", "ಗ್ರಾಮೀಣ", "मडिलु"],
     "nsy": ["nekar", "weaver", "handloom", "powerloom", "ನೇಕಾರ", "ನೇಯ್ಗೆ", "नेकर", "बुनकर"],
     "pdos": ["prabhuddha", "prabuddha", "overseas", "abroad", "foreign", "scholarship", "ವಿದೇಶ", "ವಿದ್ಯಾರ್ಥಿವೇತನ", "विदेश", "छात्रवृत्ति"],
@@ -38,12 +38,12 @@ SCHEME_KEYWORDS: dict[str, list[str]] = {
     "samruddhischeme": ["samruddhi", "franchise", "retail", "sslc", "ಸಮೃದ್ಧಿ", "ಉದ್ಯಮ", "समृद्धि"],
     "ses": ["self employment", "kmdc", "handicraft", "minority", "ಸ್ವಯಂ ಉದ್ಯೋಗ", "स्वरोजगार"],
     "sss": ["shrama shakthi", "shrama shakti", "artisan", "ಶ್ರಮ ಶಕ್ತಿ", "श्रम शक्ति", "कारीगर"],
-    "slg": ["law graduate", "stipend", "advocate", "llb", "ಕಾನೂನು ಪದವೀಧರ", "कानून", "वकील"],
-    "subsidy-scheme-for-taxi": ["autorickshaw", "auto rickshaw", "goods vehicle", "taxi", "ಆಟೋ", "ऑटो रिक्शा"],
-    "thayi-bhagya": ["thayi bhagya", "pregnant", "delivery", "maternal", "hospital", "ತಾಯಿ ಭಾಗ್ಯ", "ಗರ್ಭಿಣಿ", "ताई भाग्य", "गर्भवती"],
-    "us": ["udyogini", "women", "woman", "women entrepreneur", "kswdc", "ಉದ್ಯೋಗಿನಿ", "ಮಹಿಳಾ ಉದ್ಯಮಿ", "उद्योगिनी", "महिला उद्यमी"],
+    "slg": ["law graduate", "stipend", "advocate", "llb", "lawyer", "ಕಾನೂನು ಪದವೀಧರ", "कानून", "वकील"],
+    "subsidy-scheme-for-taxi": ["autorickshaw", "auto rickshaw", "goods vehicle", "taxi", "cab", "auto", "ಆಟೋ", "ऑटो रिक्शा"],
+    "thayi-bhagya": ["thayi bhagya", "pregnant", "delivery", "hospital", "maternal", "ಮಗು", "ತಾಯಿ ಭಾಗ್ಯ", "ಗರ್ಭಿಣಿ", "ಹೆರಿಗೆ", "ताई भाग्य", "गर्भवती", "प्रसव"],
+    "us": ["udyogini", "women", "woman", "women entrepreneur", "small business", "shop", "kswdc", "ಉದ್ಯೋಗಿನಿ", "ಮಹಿಳಾ ಉದ್ಯಮಿ", "उद्योगिनी", "महिला उद्यमी"],
     "unnati": ["unnati", "startup", "innovation", "ಉನ್ನತಿ", "ಸ್ಟಾರ್ಟಪ್", "उन्नति", "स्टार्टअप"],
-    "vfas": ["vidyasiri", "hostel", "food and accommodation", "post-matric", "scholarship", "ವಿದ್ಯಾಸಿರಿ", "ವಿದ್ಯಾರ್ಥಿ", "विद्यासिरी", "छात्रावास"],
+    "vfas": ["vidyasiri", "hostel", "outside hostel", "food and accommodation", "post-matric", "college", "backward class", "obc", "scholarship", "ವಿದ್ಯಾಸಿರಿ", "ವಿದ್ಯಾರ್ಥಿ", "विद्यासिरी", "छात्रावास"],
 }
 
 
@@ -140,7 +140,7 @@ class FaissSchemeRetriever:
         ]
 
         model = SentenceTransformer(BASE_E5_MODEL, device="cpu")
-        loader = DataLoader(examples, shuffle=True, batch_size=16)
+        loader = DataLoader(examples, shuffle=True, batch_size=4)
         loss = losses.MultipleNegativesRankingLoss(model)
         model.fit(
             train_objectives=[(loader, loss)],

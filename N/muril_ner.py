@@ -26,7 +26,7 @@ OCCUPATION_SYNONYMS: dict[str, list[str]] = {
     "Farmer": ["farmer", "agriculture", "cultivator", "ರೈತ", "ಕೃಷಿ", "raitha", "किसान", "खेती"],
     "Driver": ["driver", "taxi", "cab", "auto", "autorickshaw", "ಚಾಲಕ", "ಡ್ರೈವರ್", "ड्राइवर", "चालक"],
     "Weaver": ["weaver", "handloom", "powerloom", "textile", "ನೇಕಾರ", "ನೇಯ್ಗೆ", "बुनकर"],
-    "Student": ["student", "studying", "college", "school", "phd", "degree", "ವಿದ್ಯಾರ್ಥಿ", "ಓದುತ್ತಿದ್ದೇನೆ", "vidyarthi", "छात्र", "छात्रा", "पढ़ाई"],
+    "Student": ["student", "college student", "post-matric", "studying", "phd", "ವಿದ್ಯಾರ್ಥಿ", "ಓದುತ್ತಿದ್ದೇನೆ", "vidyarthi", "छात्र", "छात्रा"],
     "Not Working": ["unemployed", "not working", "jobless", "no job", "ನಿರುದ್ಯೋಗಿ", "ಕೆಲಸ ಇಲ್ಲ", "ಬೆಲೆ ಇಲ್ಲ", "बेरोजगार", "काम नहीं"],
     "Homemaker": ["homemaker", "housewife", "ಗೃಹಿಣಿ", "गृहिणी"],
     "Artisan": ["artisan", "craftsman", "handicraft", "tailor", "carpenter", "ಕುಶಲಕರ್ಮಿ", "कारीगर"],
@@ -135,20 +135,68 @@ def train_muril_ner(
     return out_dir
 
 
+NUMBER_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+
+SCALE_WORDS = {
+    "hundred": 100,
+    "thousand": 1000,
+    "k": 1000,
+    "lakh": 100000,
+    "lakhs": 100000,
+    "lac": 100000,
+    "lacs": 100000,
+    "crore": 10000000,
+    "crores": 10000000,
+}
+
+
+def _words_to_number(text: str) -> int | None:
+    """Parse spoken English number phrases like 'twenty five' or 'one lakh twenty thousand'."""
+    tokens = re.findall(r"[a-z]+|\d+(?:\.\d+)?", text.lower())
+    total = 0.0
+    current = 0.0
+    found = False
+    for tok in tokens:
+        if re.match(r"^\d+(?:\.\d+)?$", tok):
+            current += float(tok)
+            found = True
+        elif tok in NUMBER_WORDS:
+            current += NUMBER_WORDS[tok]
+            found = True
+        elif tok == "hundred":
+            current = (current or 1.0) * 100
+            found = True
+        elif tok in SCALE_WORDS:
+            scale = SCALE_WORDS[tok]
+            total += (current or 1.0) * scale
+            current = 0.0
+            found = True
+        elif tok == "and":
+            continue
+    return int(total + current) if found else None
+
+
 def _parse_indian_number(raw: str) -> int | None:
     cleaned = raw.replace(",", "").strip().lower()
-    m = re.match(r"(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|l|crore|cr|k|thousand)?", cleaned)
-    if not m:
-        return None
-    val = float(m.group(1))
-    unit = m.group(2) or ""
-    if unit in ("lakh", "lakhs", "lac", "l"):
-        val *= 100000
-    elif unit in ("crore", "cr"):
-        val *= 10000000
-    elif unit in ("k", "thousand"):
-        val *= 1000
-    return int(val)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(lakh|lakhs|lac|lacs|l|crore|crores|cr|k|thousand)?", cleaned)
+    if m:
+        val = float(m.group(1))
+        unit = m.group(2) or ""
+        if unit in ("lakh", "lakhs", "lac", "lacs", "l"):
+            val *= 100000
+        elif unit in ("crore", "crores", "cr"):
+            val *= 10000000
+        elif unit in ("k", "thousand"):
+            val *= 1000
+        return int(val)
+    return _words_to_number(cleaned)
 
 
 class MurilEntityExtractor:
@@ -245,7 +293,7 @@ class MurilEntityExtractor:
 
         # 3. Annual Income extraction
         inc_patterns = [
-            r"(?:income|earn|salary|aadaya|aadaaya|aay|ಆದಾಯ|आय)\s*(?:is|of|:|=|-)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?\s*(?:lakh|lakhs|lac|k|thousand)?)",
+            r"(?:income|earn(?:ing|s)?|salary|aadaya|aadaaya|aay|ಆದಾಯ|आय)\s*(?:is|of|:|=|-)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?\s*(?:lakh|lakhs|lac|k|thousand)?)",
             r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?\s*(?:lakh|lakhs|lac|k|thousand)?)",
             r"(\d+(?:\.\d+)?\s*(?:lakh|lakhs|lac))",
         ]
@@ -258,33 +306,42 @@ class MurilEntityExtractor:
                     break
 
         # 4. Sex extraction
-        if any(w in lower for w in ["female", "woman", "girl", "widow", "ಮಹಿಳೆ", "ಹೆಣ್ಣು", "महिला", "औरत", "लड़की", "mahile"]):
+        def _has_kw(kws: list[str]) -> bool:
+            return any(
+                (bool(re.search(rf"\b{re.escape(kw)}\b", lower)) if kw.isascii() else (kw in lower))
+                for kw in kws
+            )
+
+        if _has_kw(["female", "woman", "women", "girl", "widow", "ಮಹಿಳೆ", "ಹೆಣ್ಣು", "महिला", "औरत", "लड़की", "mahile"]):
             entities["sex"] = "Female"
-        elif any(w in lower for w in ["male", "man", "boy", "ಪುರುಷ", "ಗಂಡು", "पुरुष", "लड़का"]):
+        elif _has_kw(["male", "man", "boy", "ಪುರುಷ", "ಗಂಡು", "पुरुष", "लड़का"]):
             entities["sex"] = "Male"
 
         # 5. Nationality
-        if any(w in lower for w in ["indian", "india", "ಭಾರತೀಯ", "भारतीय"]):
+        if _has_kw(["indian", "india", "ಭಾರತೀಯ", "भारतीय"]):
             entities["nationality"] = "Indian"
 
         # 6. State & District / Address
-        if any(w in lower for w in ["karnataka", "ಕರ್ನಾಟಕ", "कर्नाटक"]):
+        if _has_kw(["karnataka", "ಕರ್ನಾಟಕ", "कर्नाटक"]):
             entities["state"] = "Karnataka"
         for dist in KANNADA_DISTRICTS:
-            if dist.lower() in lower:
+            if _has_kw([dist.lower()]):
                 entities["address"] = dist
                 entities.setdefault("state", "Karnataka")
                 break
 
-        # 7. Occupation
+        # 7. Occupation (avoid tagging parent as Student when asking about daughter/child's school)
+        is_child_query = _has_kw(["daughter", "girl child", "child", "son", "ಮಗು", "ಮಗಳು", "बेटी", "बच्चे"])
         for occ, kws in OCCUPATION_SYNONYMS.items():
-            if any(kw in lower for kw in kws):
+            if occ == "Student" and is_child_query and not _has_kw(["student", "ವಿದ್ಯಾರ್ಥಿ", "छात्र", "छात्रा"]):
+                continue
+            if _has_kw(kws):
                 entities["occupation"] = occ
                 break
 
         # 8. Level of Study (for non-working / students)
         for lvl, kws in STUDY_SYNONYMS.items():
-            if any(kw in lower for kw in kws):
+            if _has_kw(kws):
                 entities["study_level"] = lvl
                 break
 

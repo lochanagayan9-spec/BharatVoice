@@ -299,20 +299,24 @@ class SchemeMatcher:
 
         # 2. Topic/need query without explicit name: require genuine embedding & keyword relevance
         best = rows[0]
-        # Reject unrelated/out-of-scope queries (where both dense E5 similarity and keyword overlap are low)
-        if best["sec_sim"] < 0.80 and best["doc_sim"] < 0.80 and best["kw_score"] == 0.0:
+        # Accept strong keyword match even when phrasing is brief/colloquial, or strong dense E5 similarity
+        if best["kw_score"] >= 0.5:
+            if best["sec_sim"] < 0.58 and best["doc_sim"] < 0.58:
+                return {"schemes": [], "explicit_match": False, "top_score": round(best["sec_sim"], 4)}
+        elif best["kw_score"] > 0.0:
+            if best["sec_sim"] < 0.66 and best["doc_sim"] < 0.66:
+                return {"schemes": [], "explicit_match": False, "top_score": round(best["sec_sim"], 4)}
+        elif best["sec_sim"] < 0.76 and best["doc_sim"] < 0.76:
             return {"schemes": [], "explicit_match": False, "top_score": round(best["sec_sim"], 4)}
 
-        if best["kw_score"] == 0.0 and best["sec_sim"] < 0.825:
-            return {"schemes": [], "explicit_match": False, "top_score": round(best["sec_sim"], 4)}
-
-        # If top-1 clearly dominates rank-2 (by >= 0.04 dense sim or >= 0.12 prob), return ONLY top-1!
+        # If top-1 clearly dominates rank-2 (or has stronger keyword score), return ONLY top-1!
         selected = [best]
         if len(rows) > 1:
             second = rows[1]
             if (
-                (best["match_prob"] - second["match_prob"] < 0.12)
-                and (second["sec_sim"] >= 0.82 or second["kw_score"] > 0)
+                (best["kw_score"] <= second["kw_score"])
+                and (best["match_prob"] - second["match_prob"] < 0.12)
+                and (second["sec_sim"] >= 0.78 or second["kw_score"] > 0.4)
             ):
                 selected.append(second)
 

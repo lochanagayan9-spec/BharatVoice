@@ -15,6 +15,7 @@ function VoiceTextQuestion({
 }) {
   const [recording, setRecording] = useState(false);
   const [status, setStatus] = useState('idle');
+  const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState('');
   const stopRef = useRef(null);
 
@@ -29,6 +30,10 @@ function VoiceTextQuestion({
     stopRef.current = startVoiceInput({
       language,
       onStatus: (st) => setStatus(st),
+      onLevel: (lvl) => setMicLevel(lvl),
+      onInterim: (partial) => {
+        if (inputType !== 'number') onChange(partial);
+      },
       onTranscript: async (transcript) => {
         try {
           const res = await fetch('/api/voice-field', {
@@ -92,7 +97,19 @@ function VoiceTextQuestion({
         </button>
       </div>
       {recording && status === 'recording' && (
-        <div style={{ color: '#dc2626', fontSize: '0.88rem', marginTop: 6 }}>{t.listening}</div>
+        <div style={{ marginTop: 6 }}>
+          <div style={{ color: '#dc2626', fontSize: '0.88rem' }}>{t.listening}</div>
+          <div style={{ height: 5, background: '#e2e8f0', borderRadius: 4, marginTop: 4, overflow: 'hidden' }}>
+            <div
+              style={{
+                height: '100%',
+                width: `${Math.max(8, Math.round(micLevel * 100))}%`,
+                background: '#2563eb',
+                transition: 'width 80ms linear',
+              }}
+            />
+          </div>
+        </div>
       )}
       {status === 'transcribing' && (
         <div style={{ color: 'var(--accent-blue-dark)', fontSize: '0.88rem', marginTop: 6 }}>

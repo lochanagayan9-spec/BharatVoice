@@ -137,11 +137,6 @@ def get_or_create_session(session_id: str, db_path: Path | None = None) -> dict[
                 "SELECT * FROM user_sessions WHERE session_id = ?", (session_id,)
             ).fetchone()
 
-        msgs = conn.execute(
-            "SELECT role, text, language, payload_json, created_at FROM chat_messages WHERE session_id = ? ORDER BY id ASC",
-            (session_id,),
-        ).fetchall()
-
         return {
             "session_id": row["session_id"],
             "language": row["language"],
@@ -150,16 +145,6 @@ def get_or_create_session(session_id: str, db_path: Path | None = None) -> dict[
             "selected_scheme_slug": row["selected_scheme_slug"],
             "current_step": row["current_step"],
             "updated_at": row["updated_at"],
-            "messages": [
-                {
-                    "role": m["role"],
-                    "text": m["text"],
-                    "language": m["language"],
-                    "payload": json.loads(m["payload_json"] or "{}"),
-                    "created_at": m["created_at"],
-                }
-                for m in msgs
-            ],
         }
     finally:
         conn.close()
@@ -223,24 +208,5 @@ def add_chat_message(
     payload: dict[str, Any] | None = None,
     db_path: Path | None = None,
 ) -> None:
-    """Append a chat turn to the session history."""
-    get_or_create_session(session_id, db_path)
-    conn = get_connection(db_path)
-    try:
-        conn.execute(
-            """
-            INSERT INTO chat_messages (session_id, role, text, language, payload_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                role,
-                text,
-                language,
-                json.dumps(payload or {}, ensure_ascii=False),
-                _utc_now(),
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    """Session chat history is intentionally not persisted."""
+    return None

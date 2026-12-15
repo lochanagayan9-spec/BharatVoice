@@ -37,7 +37,7 @@ export default function App() {
   const [schemes, setSchemes] = useState([]);
   const [autofill, setAutofill] = useState(null);
   const [selectedSlug, setSelectedSlug] = useState('');
-  const [messages, setMessages] = useState([]);
+  const [latestAnswer, setLatestAnswer] = useState(null);
   const [queryFocused, setQueryFocused] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -69,7 +69,6 @@ export default function App() {
             setProfile((prev) => ({ ...prev, ...sess.profile }));
           }
           if (sess.selected_scheme_slug) setSelectedSlug(sess.selected_scheme_slug);
-          if (sess.messages) setMessages(sess.messages);
         }
         if (data.recommended_schemes) setSchemes(data.recommended_schemes);
         if (data.autofill) setAutofill(data.autofill);
@@ -135,6 +134,7 @@ export default function App() {
 
   const handleShowAllSchemes = async () => {
     setQueryFocused(false);
+    setLatestAnswer(null);
     await syncSession({ language, profile, selected_scheme_slug: '' });
   };
 
@@ -162,7 +162,13 @@ export default function App() {
         const replyLang = data.language || language;
         setLanguage(replyLang);
         setQueryFocused(true);
-        if (data.session?.messages) setMessages(data.session.messages);
+        setLatestAnswer({
+          query: text,
+          text: data.reply,
+          language: replyLang,
+          source_url: data.source_url,
+          fallback_url: data.fallback_url,
+        });
         if (data.session?.profile) setProfile((prev) => ({ ...prev, ...data.session.profile }));
         setSchemes(data.schemes || []);
         setAutofill(data.autofill || null);
@@ -256,7 +262,7 @@ export default function App() {
               queryFocused={queryFocused}
               onShowAllSchemes={handleShowAllSchemes}
               onSelectScheme={handleSelectScheme}
-              messages={messages}
+              latestAnswer={latestAnswer}
               onSendChat={handleSchemeChat}
               isBusy={isBusy}
             />

@@ -206,7 +206,75 @@ def generate_dataset(output_path: Path | None = None, seed: int = 42) -> list[di
                         }
                     )
 
-    # Split reproducibly into train (70%), val (15%), test (15%) stratified by scheme+lang
+    # Add scheme-agnostic natural citizen queries so intent classification generalizes without scheme names
+    natural_examples = [
+        # scheme_search
+        ("en", "scheme_search", "money for my daughter school and health insurance"),
+        ("en", "scheme_search", "help for pregnant woman hospital delivery"),
+        ("en", "scheme_search", "loan for starting a small business or shop for women"),
+        ("en", "scheme_search", "I want to buy an auto rickshaw or cab with government subsidy"),
+        ("en", "scheme_search", "scholarship for backward class college student staying outside hostel"),
+        ("en", "scheme_search", "tree planting subsidy for farmers"),
+        ("en", "scheme_search", "any scheme for poor handloom weavers"),
+        ("en", "scheme_search", "government support for SC/ST startup founders"),
+        ("kn", "scheme_search", "ನಾನು ರೈತ, ಬೋರ್‌ವೆಲ್ ಹಾಕಿಸಲು ಸಹಾಯ ಬೇಕು"),
+        ("kn", "scheme_search", "ಮಹಿಳೆಯರಿಗೆ ಸ್ವಂತ ಉದ್ಯಮ ಶುರು ಮಾಡಲು ಸಾಲ ಯೋಜನೆ ತಿಳಿಸಿ"),
+        ("kn", "scheme_search", "ಹೆಣ್ಣು ಮಗುವಿನ ಶಿಕ್ಷಣಕ್ಕೆ ಸರ್ಕಾರದ ಯೋಜನೆ ಇದೆಯೇ"),
+        ("hi", "scheme_search", "मेरी बेटी की पढ़ाई के लिए योजना बताओ"),
+        ("hi", "scheme_search", "महिलाओं को छोटा व्यापार शुरू करने के लिए लोन योजना बताएं"),
+        ("hi", "scheme_search", "गर्भवती महिलाओं के मुफ्त प्रसव के लिए कौन सी योजना है"),
+        ("kn_latn", "scheme_search", "nanage auto kharidi maadoke subsidy yojana beku"),
+        ("kn_latn", "scheme_search", "vidyarthigalige hostel bittu hoguvaga scholarship yojana heli"),
+        # benefits
+        ("en", "benefits", "how much subsidy or money do farmers get per tree"),
+        ("en", "benefits", "what financial assistance is given to pregnant women"),
+        ("en", "benefits", "how much monthly stipend do post matric students receive"),
+        ("kn", "benefits", "ಈ ಯೋಜನೆಯಲ್ಲಿ ಎಷ್ಟು ಹಣ ಅಥವಾ ಸಬ್ಸಿಡಿ ಸಿಗುತ್ತದೆ"),
+        ("hi", "benefits", "इस योजना में कितने पैसे या सब्सिडी मिलती है"),
+        ("kn_latn", "benefits", "raitarige prati gida ge eshtu hana sigutte"),
+        # eligibility
+        ("en", "eligibility", "I am 24 years old woman from Mysuru earning 80k, what schemes can I get"),
+        ("en", "eligibility", "who is eligible for women entrepreneur loan"),
+        ("en", "eligibility", "can a graduate student with 1 lakh income get scholarship"),
+        ("kn", "eligibility", "ನನ್ನ ವಯಸ್ಸು 30, ಆದಾಯ 1 ಲಕ್ಷ, ನನಗೆ ಯಾವ ಯೋಜನೆ ಸಿಗುತ್ತದೆ"),
+        ("hi", "eligibility", "मेरी उम्र 28 साल और आय 90000 है, क्या मुझे लाभ मिलेगा"),
+        ("kn_latn", "eligibility", "nanage 25 vayassu, 1 lakh aadaya, yava yojana eligibility ide"),
+        # documents
+        ("en", "documents", "which certificates and proofs do I need to submit"),
+        ("en", "documents", "what papers are needed for caste and income verification"),
+        ("kn", "documents", "ಅರ್ಜಿ ಸಲ್ಲಿಸಲು ಯಾವ ಪ್ರಮಾಣಪತ್ರಗಳು ಮತ್ತು ದಾಖಲೆಗಳು ಬೇಕು"),
+        ("hi", "documents", "आवेदन करने के लिए कौन से कागजात और प्रमाण पत्र चाहिए"),
+        ("kn_latn", "documents", "apply maadoke yava certificates mattu documents beku"),
+        # how_to_apply
+        ("en", "how_to_apply", "where and how do I register online for this benefit"),
+        ("en", "how_to_apply", "step by step procedure to submit the application form"),
+        ("kn", "how_to_apply", "ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಅರ್ಜಿ ಸಲ್ಲಿಸುವ ವಿಧಾನವನ್ನು ಹಂತ ಹಂತವಾಗಿ ತಿಳಿಸಿ"),
+        ("hi", "how_to_apply", "ऑनलाइन फॉर्म भरने और आवेदन करने की प्रक्रिया बताइए"),
+        ("kn_latn", "how_to_apply", "online alli arji haakuvudu hege step by step heli"),
+        # grievance
+        ("en", "grievance", "my scheme money has not come yet"),
+        ("en", "grievance", "my application is pending for 3 months, where to complain"),
+        ("en", "grievance", "someone is asking for bribe, helpline number please"),
+        ("kn", "grievance", "ನನ್ನ ಯೋಜನೆ ಹಣ ಇನ್ನೂ ಬ್ಯಾಂಕ್ ಖಾತೆಗೆ ಬಂದಿಲ್ಲ, ದೂರು ನೀಡುವುದು ಹೇಗೆ"),
+        ("hi", "grievance", "मेरा योजना का पैसा अभी तक नहीं आया, शिकायत कहाँ करूं"),
+        ("kn_latn", "grievance", "nanna yojana hana innu bandilla, complaint elli maadbeku"),
+    ]
+    for lang, intent, text in natural_examples:
+        for _ in range(4):
+            idx += 1
+            records.append(
+                {
+                    "id": f"q_{idx:04d}",
+                    "text": text,
+                    "language": lang,
+                    "intent": intent,
+                    "scheme_slug": "",
+                    "scheme_name": "",
+                    "entities": [],
+                }
+            )
+
+    # Split reproducibly into train (70%), val (15%), test (15%)
     rng.shuffle(records)
     n = len(records)
     n_train = int(0.70 * n)

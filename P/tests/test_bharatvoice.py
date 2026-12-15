@@ -112,6 +112,7 @@ def test_api_persistence_chat_and_fallback() -> None:
     assert get_res.status_code == 200
     sess = get_res.json()["session"]
     assert sess["language"] == "kn"
+    assert "messages" not in sess  # session chat history removed
     assert sess["profile"]["name"] == "Kiran"
     assert sess["profile"]["study_level"] == "Graduate"
     assert get_res.json()["autofill"] is not None
@@ -121,6 +122,8 @@ def test_api_persistence_chat_and_fallback() -> None:
         ("Tell me about Airavata scheme", "airavata"),
         ("How to apply for Vidyasiri?", "vfas"),
         ("Udyogini documents required", "us"),
+        ("help for pregnant woman hospital delivery", "thayi-bhagya"),
+        ("money for my daughter school and health insurance", "bys"),
     ]:
         s_res = client.post(
             "/api/chat",
@@ -160,6 +163,21 @@ def test_tts_and_stt_endpoints() -> None:
         assert len(raw) > 500
         if lang == "en":
             en_audio = raw
+
+    # Verify spoken number-word parsing for Age and Income voice fields
+    v_age = client.post(
+        "/api/voice-field",
+        json={"field_name": "age", "transcript": "twenty five", "language": "en"},
+    )
+    assert v_age.status_code == 200
+    assert v_age.json()["value"] == "25"
+
+    v_inc = client.post(
+        "/api/voice-field",
+        json={"field_name": "income", "transcript": "one lakh twenty thousand", "language": "en"},
+    )
+    assert v_inc.status_code == 200
+    assert v_inc.json()["value"] == "120000"
 
     # Verify Faster-Whisper STT transcribes the generated Edge-TTS audio clip
     stt_res = client.post(

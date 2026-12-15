@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from M.language_pipeline import LanguagePipeline
 from N.eligibility_engine import evaluate_scheme
 
-RETRIEVAL_CONFIDENCE_THRESHOLD = 0.81
+RETRIEVAL_CONFIDENCE_THRESHOLD = 0.74
+
+
+def _clean_prose(text: str) -> str:
+    """Fix leftover PDF extraction artifacts like 'BenefitsBeneficiary:' and jammed words."""
+    if not text:
+        return ""
+    cleaned = re.sub(
+        r"^(?:Details?|Benefits?|Eligibility|Exclusions?|Application\s*Process)\s*",
+        "",
+        text.strip(),
+        flags=re.I,
+    )
+    cleaned = re.sub(r"([a-z\)])([A-Z])", r"\1. \2", cleaned)
+    cleaned = re.sub(r"\.(?=[A-Za-z])", ". ", cleaned)
+    cleaned = re.sub(r":(?=[A-Za-z0-9])", ": ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
 
 FALLBACK_MESSAGES = {
     "en": (
@@ -59,14 +77,14 @@ class GroundedResponder:
         top = retrieved_schemes[0] if retrieved_schemes else None
         top_score = top.get("retrieval_score", 0.0) if top else 0.0
 
-        # Grievance handling (only when user actually asks about a complaint/delay/helpline or a scheme matched)
+        # Grievance handling ONLY when user actually asks about a complaint/delay/helpline
         grievance_terms = (
             "complaint", "grievance", "delay", "delayed", "pending", "stuck", "reject", "rejected",
-            "helpline", "bribe", "status", "not received", "janaspandana", "1902",
-            "ದೂರು", "ತಡವಾಗಿದೆ", "ಸಹಾಯವಾಣಿ", "शिकायत", "अटका", "हेल्पलाइन",
+            "helpline", "bribe", "status", "not received", "not come", "janaspandana", "1902",
+            "ದೂರು", "ತಡವಾಗಿದೆ", "ಸಹಾಯವಾಣಿ", "ಬಂದಿಲ್ಲ", "शिकायत", "अटका", "हेल्पलाइन", "नहीं आया",
         )
         has_grievance_cue = any(t in user_text.lower() for t in grievance_terms)
-        if intent == "grievance" and (has_grievance_cue or top is not None):
+        if has_grievance_cue and (intent == "grievance" or top is None):
             msg = GRIEVANCE_MESSAGES.get(target_lang, GRIEVANCE_MESSAGES["en"])
             if top:
                 extra = f"\n\n{top['scheme_name']} Official Portal: {top['official_url']}"
@@ -100,6 +118,7 @@ class GroundedResponder:
 
         # Build verified English answer from DB record first, then translate cleanly into target_lang
         elig = evaluate_scheme(profile, top)
+        clean_benefits = _clean_prose(top.get("benefits") or top.get("details") or "")[:450]
         if intent == "documents":
             docs_str = "\n".join(f"• {d}" for d in top.get("documents", []))
             en_reply = (
@@ -114,14 +133,14 @@ class GroundedResponder:
             )
         elif intent == "benefits":
             en_reply = (
-                f"Benefits of {top['scheme_name']}:\n{top.get('benefits', top.get('details', ''))[:600]}\n\n"
+                f"Benefits of {top['scheme_name']}:\n{clean_benefits}\n\n"
                 f"Official link: {top['official_url']}"
             )
         else:
             status_text = {
-                "eligible": "You appear eligible based on the details shared.",
-                "check_conditions": "You may be eligible—please check the conditions below.",
-                "not_eligible": "Based on your current profile, you may not meet all criteria.",
+                "eligible": "You appear eligible based on your details.",
+                "check_conditions": "You may qualify—please check the conditions below.",
+                "not_eligible": "Based on your current profile, some criteria may not match.",
             }[elig["status"]]
             reasons = elig["reasons_pass"] + elig["conditions_to_verify"] + elig["reasons_fail"]
             reasons_str = "\n".join(f"• {r}" for r in reasons[:4])
@@ -129,7 +148,7 @@ class GroundedResponder:
             en_reply = (
                 f"{top['scheme_name']}: {status_text}\n"
                 f"{reasons_str}\n\n"
-                f"Key Benefits:\n{top.get('benefits', '')[:320]}\n\n"
+                f"Key Benefits:\n{clean_benefits[:320]}\n\n"
                 f"How to apply step by step:\n{steps_preview}\n\n"
                 f"Official link: {top['official_url']}"
             )

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import json
 import logging
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -55,16 +58,21 @@ async def lifespan(_app: FastAPI):
     init_db()
     if not list_schemes():
         seed_database()
-    # Pre-warm Faster-Whisper in a background thread so the first mic click responds immediately
+    # Probe Sarvam quota & pre-warm Faster-Whisper in background so first mic/voice click is instant
+    import asyncio
     import threading
 
     def _prewarm():
         try:
+            services.intent_clf.predict("scholarship scheme")
+            services.matcher.match("vidyasiri", max_results=1)
             services.lang.local_stack._get_whisper("base")
         except Exception:
             pass
 
     threading.Thread(target=_prewarm, daemon=True).start()
+    if services.lang.active_provider() == "sarvam":
+        asyncio.create_task(services.lang.probe_sarvam_quota())
     yield
 
 
@@ -216,6 +224,14 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     match_out = services.matcher.match(combined_query, max_results=2)
     retrieved = match_out["schemes"]
 
+    # If user shared personal profile details (age/income/sex/occupation) without naming a scheme,
+    # recommend their top matching eligible schemes rather than triggering an empty fallback.
+    if not retrieved and extracted and any(k in extracted for k in ("age", "income", "sex", "occupation", "category")):
+        ranked = rank_schemes_for_profile(sess["profile"], list_schemes())
+        retrieved = [
+            s for s in ranked if s.get("eligibility_result", {}).get("status") != "not_eligible"
+        ][:2]
+
     # 4. Build verified grounded response in the exact same language
     resp = await services.responder.build_response(
         user_text=user_text,
@@ -289,6 +305,88 @@ async def speech_to_text(
     )
 
 
+@app.websocket("/api/speech/stt/ws")
+async def speech_to_text_ws(websocket: WebSocket, language: str = "en") -> None:
+    """Proxy live 16kHz linear16 PCM frames from browser to Sarvam saaras:v4 Realtime WebSocket."""
+    await websocket.accept()
+    if services.lang.active_provider() != "sarvam":
+        await websocket.send_json({"event": "fallback", "reason": "sarvam_inactive"})
+        await websocket.close()
+        return
+
+    import websockets
+
+    try:
+        ws_url, headers = services.lang.sarvam.realtime_ws_config(language=language)
+    except Exception as exc:
+        await websocket.send_json({"event": "fallback", "reason": str(exc)})
+        await websocket.close()
+        return
+
+    try:
+        async with websockets.connect(ws_url, additional_headers=headers) as sarvam_ws:
+            stop_requested = False
+
+            async def forward_browser_audio() -> None:
+                nonlocal stop_requested
+                while True:
+                    msg = await websocket.receive()
+                    if msg.get("type") == "websocket.disconnect":
+                        stop_requested = True
+                        break
+                    if msg.get("bytes"):
+                        b64 = base64.b64encode(msg["bytes"]).decode("ascii")
+                        await sarvam_ws.send(json.dumps({"event": "audio_input", "audio": b64}))
+                    elif msg.get("text"):
+                        data = json.loads(msg["text"])
+                        if data.get("event") == "stop":
+                            stop_requested = True
+                            # Send short silence tail + flush so Sarvam VAD emits final transcript promptly
+                            silence = base64.b64encode(b"\x00" * 3200).decode("ascii")
+                            for _ in range(4):
+                                await sarvam_ws.send(json.dumps({"event": "audio_input", "audio": silence}))
+                            await sarvam_ws.send(json.dumps({"event": "flush"}))
+                            break
+
+            async def forward_sarvam_events() -> None:
+                async for raw in sarvam_ws:
+                    ev = json.loads(raw)
+                    ev_type = ev.get("event")
+                    if ev_type in ("transcript.partial", "transcript.final"):
+                        txt = (ev.get("text") or ev.get("transcript") or "").strip()
+                        await websocket.send_json({"event": ev_type, "text": txt})
+                        if ev_type == "transcript.final" and stop_requested:
+                            break
+                    elif ev_type == "error":
+                        await websocket.send_json({"event": "error", "detail": ev})
+                        break
+
+            t_in = asyncio.create_task(forward_browser_audio())
+            t_out = asyncio.create_task(forward_sarvam_events())
+            done, pending = await asyncio.wait({t_in, t_out}, return_when=asyncio.FIRST_COMPLETED)
+            # If browser stopped first, give Sarvam up to 2.5s to emit final transcript
+            if t_in in done and not t_out.done():
+                try:
+                    await asyncio.wait_for(t_out, timeout=2.5)
+                except asyncio.TimeoutError:
+                    pass
+            for p in pending:
+                p.cancel()
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.warning("Sarvam Realtime WS error (%s); signaling fallback", exc)
+        try:
+            await websocket.send_json({"event": "fallback", "reason": str(exc)})
+        except Exception:
+            pass
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+
 @app.post("/api/speech/tts")
 async def text_to_speech(req: TTSRequest) -> dict[str, Any]:
     return await services.lang.text_to_speech(req.text, language=req.language)
@@ -300,30 +398,46 @@ async def parse_voice_field(req: VoiceExtractRequest) -> dict[str, Any]:
     raw = (req.transcript or "").strip()
     if not raw:
         return {"value": ""}
-    detected = services.lang.detect_language(raw, fallback_language=req.language)
-    normalized = await services.lang.normalize_for_nlp(raw, detected)
-    ents = services.ner.extract(f"{raw} {normalized}")
 
     field = req.field_name
-    val: Any = raw
+    # Fast local extraction for name & address without slow external translation roundtrips
     if field == "name":
-        val = ents.get("name") or re.sub(r"^(?:my name is|i am|ನನ್ನ ಹೆಸರು|मेरा नाम)\s+", "", raw, flags=re.I).strip(" .")
-    elif field == "age":
+        cleaned = re.sub(
+            r"^(?:my name is|i am|this is|ನನ್ನ ಹೆಸರು|मेरा नाम)\s+", "", raw, flags=re.I
+        ).strip(" .!?।,")
+        return {"value": cleaned or raw.strip(" .!?।,"), "transcript": raw}
+
+    if field == "address":
+        cleaned = re.sub(
+            r"^(?:i live in|from|address is|ನನ್ನ ವಿಳಾಸ|मेरा पता)\s+", "", raw, flags=re.I
+        ).strip(" .!?।,")
+        return {"value": cleaned or raw.strip(" .!?।,"), "transcript": raw}
+
+    detected = services.lang.detect_language(raw, fallback_language=req.language)
+    # Only translate non-ASCII Indic text when extracting numeric/categorical fields
+    has_non_ascii = not raw.isascii()
+    normalized = (
+        await services.lang.normalize_for_nlp(raw, detected)
+        if has_non_ascii or detected.get("is_romanized")
+        else raw
+    )
+    ents = services.ner.extract(f"{raw} {normalized}")
+
+    val: Any = raw
+    if field == "age":
         if "age" in ents:
             val = str(ents["age"])
         else:
-            m = re.search(r"\d{1,3}", raw)
-            val = m.group(0) if m else raw
+            parsed = _parse_indian_number(normalized)
+            val = str(parsed) if (parsed is not None and 0 < parsed <= 110) else ""
     elif field == "income":
         if "income" in ents:
             val = str(ents["income"])
         else:
             parsed = _parse_indian_number(normalized)
-            val = str(parsed) if parsed is not None else re.sub(r"[^\d]", "", raw) or raw
+            val = str(parsed) if parsed is not None else (re.sub(r"[^\d]", "", raw) or "")
     elif field == "state":
         val = ents.get("state") or normalized.strip(" .")
-    elif field == "address":
-        val = ents.get("address") or raw.strip(" .")
     elif field == "occupation":
         val = ents.get("occupation") or normalized.strip(" .")
 

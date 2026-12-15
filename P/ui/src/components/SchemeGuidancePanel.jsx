@@ -22,7 +22,7 @@ export default function SchemeGuidancePanel({
   queryFocused,
   onShowAllSchemes,
   onSelectScheme,
-  messages,
+  latestAnswer,
   onSendChat,
   isBusy,
 }) {
@@ -30,6 +30,7 @@ export default function SchemeGuidancePanel({
   const [queryText, setQueryText] = useState('');
   const [recording, setRecording] = useState(false);
   const [micStatus, setMicStatus] = useState('idle');
+  const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editableFields, setEditableFields] = useState([]);
@@ -50,6 +51,8 @@ export default function SchemeGuidancePanel({
     stopRecRef.current = startVoiceInput({
       language,
       onStatus: (st) => setMicStatus(st),
+      onLevel: (lvl) => setMicLevel(lvl),
+      onInterim: (partial) => setQueryText(partial),
       onTranscript: (transcript) => setQueryText(transcript),
       onStop: () => {
         setRecording(false);
@@ -137,7 +140,19 @@ export default function SchemeGuidancePanel({
             </button>
           </div>
           {recording && micStatus === 'recording' && (
-            <div style={{ color: '#dc2626', fontWeight: 600, marginTop: 8 }}>{t.listening}</div>
+            <div style={{ marginTop: 8 }}>
+              <div style={{ color: '#dc2626', fontWeight: 600 }}>{t.listening}</div>
+              <div style={{ height: 5, background: '#e2e8f0', borderRadius: 4, marginTop: 4, overflow: 'hidden' }}>
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${Math.max(8, Math.round(micLevel * 100))}%`,
+                    background: '#2563eb',
+                    transition: 'width 80ms linear',
+                  }}
+                />
+              </div>
+            </div>
           )}
           {micStatus === 'transcribing' && (
             <div style={{ color: 'var(--accent-blue-dark)', fontWeight: 600, marginTop: 8 }}>
@@ -149,60 +164,53 @@ export default function SchemeGuidancePanel({
           )}
         </form>
 
-        {messages && messages.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
-            {messages.slice(-6).map((m, idx) => (
-              <div
-                key={idx}
-                style={{
-                  alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: '92%',
-                  background: m.role === 'user' ? 'var(--bg-pastel)' : 'var(--bg-pastel-soft)',
-                  border: '1.5px solid var(--border-pastel)',
-                  borderRadius: 16,
-                  padding: '12px 14px',
-                }}
+        {latestAnswer && (
+          <div
+            className="bv-pastel-box"
+            style={{
+              marginTop: 16,
+              background: 'var(--bg-pastel-soft)',
+              border: '1.5px solid var(--border-pastel)',
+              borderRadius: 16,
+              padding: '14px 16px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <span style={{ whiteSpace: 'pre-line', fontSize: '0.98rem' }}>{latestAnswer.text}</span>
+              <button
+                type="button"
+                className="bv-speak-btn"
+                onClick={() => speakText(latestAnswer.text, latestAnswer.language || language)}
+                title={t.listen}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <span style={{ whiteSpace: 'pre-line', fontSize: '0.98rem' }}>{m.text}</span>
-                  {m.role === 'assistant' && (
-                    <button
-                      type="button"
-                      className="bv-speak-btn"
-                      onClick={() => speakText(m.text, m.language || language)}
-                      title={t.listen}
-                    >
-                      <Volume2 size={17} />
-                    </button>
-                  )}
-                </div>
+                <Volume2 size={17} />
+              </button>
+            </div>
 
-                {m.role === 'assistant' && m.payload?.source_url && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                    <a
-                      href={m.payload.source_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="bv-btn-pastel"
-                      style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.88rem' }}
-                    >
-                      <ExternalLink size={15} /> {t.openOfficial}
-                    </a>
-                    {m.payload.fallback_url && (
-                      <a
-                        href={m.payload.fallback_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="bv-btn-outline"
-                        style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.88rem' }}
-                      >
-                        <ExternalLink size={15} /> {t.openFallback}
-                      </a>
-                    )}
-                  </div>
+            {latestAnswer.source_url && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                <a
+                  href={latestAnswer.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="bv-btn-pastel"
+                  style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.88rem' }}
+                >
+                  <ExternalLink size={15} /> {t.openOfficial}
+                </a>
+                {latestAnswer.fallback_url && (
+                  <a
+                    href={latestAnswer.fallback_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bv-btn-outline"
+                    style={{ textDecoration: 'none', padding: '6px 12px', fontSize: '0.88rem' }}
+                  >
+                    <ExternalLink size={15} /> {t.openFallback}
+                  </a>
                 )}
               </div>
-            ))}
+            )}
           </div>
         )}
       </div>

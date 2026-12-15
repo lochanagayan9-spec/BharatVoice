@@ -7,5 +7,6 @@ bucket_cache/
 node_modules/
 P/ui/dist/
 M/models/
+M/tts_cache/
 L/index/
 N/models/

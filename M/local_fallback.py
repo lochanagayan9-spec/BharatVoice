@@ -20,9 +20,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT_DIR / ".env"
 
 EDGE_TTS_VOICES = {
-    "en": "en-IN-NeerjaNeural",
-    "kn": "kn-IN-SapnaNeural",
-    "hi": "hi-IN-SwaraNeural",
+    "en": ["en-IN-NeerjaNeural", "en-IN-PrabhatNeural"],
+    "kn": ["kn-IN-SapnaNeural", "kn-IN-GaganNeural"],
+    "hi": ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"],
 }
 
 INDICTRANS_LANG_MAP = {
@@ -261,17 +261,61 @@ class LocalFallbackStack:
 
             return text
 
-    async def text_to_speech(self, text: str, language: str = "en") -> dict[str, Any]:
-        """Generate neural MP3 audio via Edge-TTS (en-IN, kn-IN, hi-IN)."""
+    async def _stream_edge_tts(self, text: str, voice: str) -> bytes:
         import edge_tts
 
-        voice = EDGE_TTS_VOICES.get(language, "en-IN-NeerjaNeural")
         comm = edge_tts.Communicate(text[:1800], voice)
         audio_bytes = bytearray()
         async for chunk in comm.stream():
             if chunk.get("type") == "audio":
                 audio_bytes.extend(chunk["data"])
-        if not audio_bytes:
-            return {"audio_base64": "", "mime_type": "audio/mpeg", "provider": "browser_fallback"}
-        b64 = base64.b64encode(bytes(audio_bytes)).decode("ascii")
-        return {"audio_base64": b64, "mime_type": "audio/mpeg", "provider": "edge_tts"}
+        return bytes(audio_bytes)
+
+    async def _google_tts(self, text: str, language: str = "en") -> bytes:
+        tl = language if language in ("en", "kn", "hi") else "en"
+        # Split into <=180-char segments at sentence/space boundaries for translate_tts
+        words = text.split()
+        chunks: list[str] = []
+        cur: list[str] = []
+        for w in words:
+            if sum(len(x) + 1 for x in cur) + len(w) > 180 and cur:
+                chunks.append(" ".join(cur))
+                cur = [w]
+            else:
+                cur.append(w)
+        if cur:
+            chunks.append(" ".join(cur))
+
+        out = bytearray()
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            for ch in chunks[:8]:
+                r = await client.get(
+                    "https://translate.google.com/translate_tts",
+                    params={"ie": "UTF-8", "client": "tw-ob", "tl": tl, "q": ch},
+                )
+                if r.status_code == 200 and r.content:
+                    out.extend(r.content)
+        return bytes(out)
+
+    async def text_to_speech(self, text: str, language: str = "en") -> dict[str, Any]:
+        """Generate neural MP3 audio swiftly (Edge-TTS with 3.5s cap -> instant Google TTS fallback)."""
+        voices = EDGE_TTS_VOICES.get(language, ["en-IN-NeerjaNeural"])
+        try:
+            audio_bytes = await asyncio.wait_for(
+                self._stream_edge_tts(text, voices[0]), timeout=3.5
+            )
+            if audio_bytes:
+                b64 = base64.b64encode(audio_bytes).decode("ascii")
+                return {"audio_base64": b64, "mime_type": "audio/mpeg", "provider": "edge_tts"}
+        except Exception as exc:
+            logger.warning("Edge-TTS %s skipped (%s); using fast Google TTS", voices[0], exc)
+
+        try:
+            g_bytes = await self._google_tts(text, language=language)
+            if g_bytes:
+                b64 = base64.b64encode(g_bytes).decode("ascii")
+                return {"audio_base64": b64, "mime_type": "audio/mpeg", "provider": "gtts_fast"}
+        except Exception as exc:
+            logger.warning("Fast Google TTS failed: %s", exc)
+
+        return {"audio_base64": "", "mime_type": "audio/mpeg", "provider": "browser_fallback"}

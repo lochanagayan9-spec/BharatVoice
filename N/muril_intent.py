@@ -70,7 +70,9 @@ def train_muril_representation_head(
     dataset_path: Path | None = None,
     head_path: Path | None = None,
 ) -> Path:
-    """Encode all labeled queries with google/muril-base-cased and train a calibrated classifier head."""
+    """Encode all labeled queries with google/muril-base-cased + char/word TF-IDF and train calibrated head."""
+    from scipy.sparse import hstack
+    from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
     from transformers import AutoModel, AutoTokenizer
 
@@ -81,20 +83,24 @@ def train_muril_representation_head(
 
     rows = json.loads(ds_path.read_text(encoding="utf-8"))
     train_rows = [r for r in rows if r.get("split") in ("train", "val")]
+    texts = [r["text"] for r in train_rows]
+    y = [r["intent"] for r in train_rows]
 
     tokenizer = AutoTokenizer.from_pretrained(BASE_MURIL_MODEL)
     encoder = AutoModel.from_pretrained(BASE_MURIL_MODEL)
     encoder.eval()
 
-    X = _encode_with_muril([r["text"] for r in train_rows], tokenizer, encoder)
-    y = [r["intent"] for r in train_rows]
+    X_muril = _encode_with_muril(texts, tokenizer, encoder)
+    tfidf = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), max_features=3500, sublinear_tf=True)
+    X_tfidf = tfidf.fit_transform(texts)
+    X = hstack([X_muril, X_tfidf])
 
-    clf = LogisticRegression(max_iter=1000, C=8.0, class_weight="balanced")
+    clf = LogisticRegression(max_iter=1000, C=4.0, class_weight="balanced")
     clf.fit(X, y)
 
     out_path = head_path or HEAD_PATH
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"classifier": clf, "base_model": BASE_MURIL_MODEL}, out_path)
+    joblib.dump({"classifier": clf, "tfidf": tfidf, "base_model": BASE_MURIL_MODEL}, out_path)
     return out_path
 
 
@@ -216,6 +222,7 @@ class MurilIntentClassifier:
                 self._encoder = AutoModel.from_pretrained(base_name)
                 self._encoder.eval()
                 self._head_clf = bundle["classifier"]
+                self._head_tfidf = bundle.get("tfidf")
                 logger.info("Loaded MuRIL representation intent head from %s", self._head_path)
             except Exception as exc:
                 logger.warning("Could not load MuRIL representation head: %s", exc)
@@ -245,7 +252,11 @@ class MurilIntentClassifier:
 
         if self._head_clf is not None and self._encoder is not None and self._tokenizer is not None:
             try:
+                from scipy.sparse import hstack
+
                 vec = _encode_with_muril([cleaned], self._tokenizer, self._encoder, batch_size=1)
+                if getattr(self, "_head_tfidf", None) is not None:
+                    vec = hstack([vec, self._head_tfidf.transform([cleaned])])
                 probs = self._head_clf.predict_proba(vec)[0]
                 best_idx = int(np.argmax(probs))
                 label = str(self._head_clf.classes_[best_idx])
