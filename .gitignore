@@ -2,3 +2,10 @@ __pycache__/
 *.pyc
 .venv/
 bucket_cache/
+.env
+*.db
+node_modules/
+P/ui/dist/
+M/models/
+L/index/
+N/models/
